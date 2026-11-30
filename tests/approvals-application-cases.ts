@@ -44,7 +44,7 @@ function syntheticConfirmation(input: Record<string, unknown>) {
     action: string;
     args: Record<string, unknown>;
     details?: Record<string, unknown>;
-    work?: { title?: string; waitsForAnswer?: boolean };
+    work?: { title?: string };
   };
   const { action, args } = data;
   const details = data.details ?? {};
@@ -98,7 +98,6 @@ function syntheticConfirmation(input: Record<string, unknown>) {
   }
   if (data.work?.title)
     text = `For ${data.work.title}, ${text[0]?.toLowerCase() ?? ''}${text.slice(1)}`;
-  if (data.work?.waitsForAnswer) text += ' This schedule skips its runs until you answer.';
   if (Array.isArray(input.withheld) && input.withheld.length)
     text += ' Some details are hidden. This description is incomplete.';
   return { text, action: label };
@@ -215,8 +214,6 @@ export const approvalCases = inParts(
     let calendarBrowser: Pick<Computer, 'act' | 'currentPage'> | undefined;
     let calendarReview: ((input: object) => unknown) | undefined;
     let browserWording: ((input: Record<string, any>) => unknown) | undefined;
-    let allowMethodBrowser = false;
-    let methodBindings = 0;
     let dialogOpen = false;
     let formTarget = 'https://bank.example.test/transfer/send';
     const sourceRevision = 'v1';
@@ -380,11 +377,13 @@ export const approvalCases = inParts(
                   action?: { name?: string; arguments?: { recipient_email?: unknown } };
                 };
                 ownerWords.push(...(words.userMessages ?? []).map((message) => message.text));
-                const fileRequest = words.action?.name?.startsWith('LOCAL_FILES_')
-                  ? words.userMessages?.findLast(
-                      (message) => message.canAuthorize !== false && asked.has(message.text),
-                    )?.text
-                  : undefined;
+                const said = words.userMessages ?? [];
+                const fileIndex =
+                  words.action?.name?.startsWith('LOCAL_FILES_') &&
+                  asked.has(said.at(-1)?.text ?? '')
+                    ? said.length - 1
+                    : -1;
+                const fileRequest = fileIndex >= 0;
                 const metadataRead = [
                   'GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID',
                   'GMAIL_GET_DRAFT',
@@ -398,7 +397,6 @@ export const approvalCases = inParts(
                 const run =
                   !readRequiresConsent &&
                   (Boolean(fileRequest) ||
-                    (allowMethodBrowser && words.action?.name === 'NOD_browser') ||
                     (words.action?.name !== 'COMPUTER_PRESS' &&
                       asked.has(words.userMessages?.at(-1)?.text ?? '')) ||
                     cleared.has(String(words.action?.arguments?.recipient_email)) ||
@@ -406,10 +404,14 @@ export const approvalCases = inParts(
                 return run
                   ? {
                       run,
-                      because:
+                      source:
                         words.action?.name === 'GMAIL_FETCH_EMAILS' || metadataRead
                           ? 'read'
-                          : (fileRequest ?? words.userMessages?.at(-1)?.text ?? 'read'),
+                          : fileRequest
+                            ? `message:${fileIndex}`
+                            : said.length
+                              ? `message:${said.length - 1}`
+                              : 'read',
                     }
                   : { run, ...(readRequiresConsent ? { rule: true } : {}) };
               })()
@@ -472,9 +474,9 @@ export const approvalCases = inParts(
                     results.set(
                       options.turnId,
                       await tool(name).execute(
-                        call.tool === 'synthetic_mcp'
+                        call.tool === 'synthetic_mcp' || call.tool === 'sign_in'
                           ? call.args
-                          : call.tool === 'files' || call.tool === 'sign_in'
+                          : call.tool === 'files'
                             ? { action: call.action, ...call.args }
                             : call,
                       ),
@@ -513,9 +515,11 @@ export const approvalCases = inParts(
                 if (planned && calls) {
                   if (planned.sequential) {
                     for (const call of calls)
-                      await (call.tool
-                        ? tool(call.tool).execute({ action: call.action, ...call.args })
-                        : tool('apps').execute(call));
+                      await (call.tool === 'sign_in'
+                        ? tool(call.tool).execute(call.args)
+                        : call.tool
+                          ? tool(call.tool).execute({ action: call.action, ...call.args })
+                          : tool('apps').execute(call));
                     if (calls === planned.taskCalls && planned.taskResult)
                       options.onEvent({ type: 'final', text: planned.taskResult });
                     return;
@@ -524,7 +528,11 @@ export const approvalCases = inParts(
                     calls.map((call, index) => {
                       if (call.tool)
                         return tool(call.tool)
-                          .execute({ action: call.action, ...call.args })
+                          .execute(
+                            call.tool === 'sign_in'
+                              ? call.args
+                              : { action: call.action, ...call.args },
+                          )
                           .catch((error: Error) => batchErrors.push(error.message));
                       if (!planned.subagents) return tool('apps').execute(call);
                       const title = `${options.turnId}-${index}`;
@@ -589,12 +597,12 @@ export const approvalCases = inParts(
                           ? (plan.args.input as Record<string, unknown>)
                           : plan.tool === 'synthetic_mcp' ||
                               plan.tool === 'send_message' ||
-                              plan.tool === 'pay'
+                              plan.tool === 'pay' ||
+                              plan.tool === 'sign_in'
                             ? plan.args
                             : plan.tool === 'read_source'
                               ? { input: plan.args }
                               : plan.tool === 'browser' ||
-                                  plan.tool === 'sign_in' ||
                                   plan.tool === 'files' ||
                                   plan.tool === 'task'
                                 ? { action: plan.action, ...plan.args }
@@ -648,24 +656,6 @@ export const approvalCases = inParts(
           put: (path: string) => rm(path, { recursive: true }),
         },
         computer: fakeComputer({
-          signInMethods: async (_browser, origin, methods) => {
-            methodBindings++;
-            return {
-              document: 'synthetic-sign-in-document',
-              methods: methods.map((method) => ({
-                id: randomUUID(),
-                label: method.label,
-                page: {
-                  origin,
-                  url: `${origin}/sign-in`,
-                  controls: [{ role: 'button', name: method.label }],
-                },
-              })),
-            };
-          },
-          selectSignInMethod: async () => {
-            throw new Error('This fixture never selects a method.');
-          },
           checkoutImage: async () =>
             Buffer.from(
               'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aD1sAAAAASUVORK5CYII=',
@@ -896,7 +886,7 @@ export const approvalCases = inParts(
       if (options.wait !== false) await waitFor(task.turn_id, options.wait ?? 'waiting|succeeded');
       return { turnId: task.turn_id, sessionId, rootTurnId: response.json().turnId as string };
     }
-    const taskTools = new Set(['browser', 'sign_in', 'pay', 'browser_session', 'computer']);
+    const taskTools = new Set(['browser', 'sign_in', 'pay', 'computer']);
     async function propose(
       action: string,
       args: Record<string, unknown>,
@@ -1020,16 +1010,15 @@ export const approvalCases = inParts(
           calendarReview = (input) => {
             const { action, userMessages } = input as {
               action: { arguments: { website: string; control?: { name: string }[] } };
-              userMessages?: { text: string; canAuthorize?: boolean }[];
+              userMessages?: { text: string }[];
             };
             const label = action.arguments.control?.[0]?.name ?? '';
             checks.push(label);
+            const index = (userMessages ?? []).findLastIndex(({ text }) => text === ownerRequest);
             return action.arguments.website === origin &&
               editor.some(([name]) => label === name) &&
-              userMessages?.some(
-                ({ text, canAuthorize }) => text === ownerRequest && canAuthorize !== false,
-              )
-              ? { run: true, because: ownerRequest }
+              index >= 0
+              ? { run: true, source: `message:${index}` }
               : { run: false };
           };
           t.after(() => {
@@ -3655,7 +3644,7 @@ export const approvalCases = inParts(
       });
 
       await inPart(
-        'unavailable schedule evidence fails before the model and posts the named failure',
+        'unusable schedule evidence fails before the model and posts the named failure, and a later withdrawn request does not',
         async () => {
           const title = 'Synthetic unavailable schedule';
           const schedule = await reminder({ title });
@@ -3688,10 +3677,6 @@ export const approvalCases = inParts(
               /no saved owner instruction/,
             ],
             [{ messages: [], requiresReplacement: true }, /changes without source records/],
-            [
-              { messages: [{ id: sourceMessage, at: new Date().toISOString(), text }] },
-              /withdrawn or unavailable/,
-            ],
           ] as const) {
             await pool.query('UPDATE schedules SET authority=$2 WHERE id=$1', [
               schedule.id,
@@ -3722,6 +3707,18 @@ export const approvalCases = inParts(
             assert.ok(notices[0].text.includes(title));
             assert.match(notices[0].text, reason);
           }
+          await pool.query('UPDATE schedules SET authority=$2 WHERE id=$1', [
+            schedule.id,
+            JSON.stringify({
+              messages: [{ id: sourceMessage, at: new Date().toISOString(), text }],
+            }),
+          ]);
+          const withdrawn = await request('POST', `/api/schedules/${schedule.id}/run`, {
+            requestId: randomUUID(),
+            expectedRevision: 0,
+          });
+          assert.equal(withdrawn.statusCode, 200, withdrawn.body);
+          await waitFor(withdrawn.json().turnId, 'succeeded');
           await request('DELETE', `/api/schedules/${schedule.id}`);
         },
       );
@@ -4801,63 +4798,6 @@ export const approvalCases = inParts(
       );
 
       await inPart(
-        'sign-in method selection needs exact-origin consent before binding controls',
-        async () => {
-          const input = {
-            origin: 'https://bank.example.test',
-            label: 'Synthetic bank',
-            kind: 'method',
-            methods: [{ label: 'Continue with Identity', selector: '@identity' }],
-            message: 'Choose a sign-in method.',
-          };
-          allowMethodBrowser = true;
-          try {
-            const checks = fallbackChecks.length;
-            const held = await propose('Choose sign-in', input, 'sign_in');
-            const [card] = await approvalsFor(held);
-            assert.ok(card);
-            assert.equal(card.action, 'NOD_vault_allow');
-            assert.equal(card.status, 'pending');
-            assert.deepEqual(card.args, { origin: input.origin, kind: 'sign_in' });
-            assert.equal(methodBindings, 0);
-            assert.equal(
-              (await pool.query('SELECT 1 FROM credential_requests WHERE turn_id=$1', [held]))
-                .rowCount,
-              0,
-            );
-            assert.ok(
-              fallbackChecks
-                .slice(checks)
-                .some(
-                  (check) =>
-                    (check as { action?: { name?: string } }).action?.name === 'NOD_sign_in',
-                ),
-            );
-            const declined = await request('POST', '/api/messages', {
-              text: 'No',
-              replyToMessageId: card.confirmation_message_id,
-              clientMessageId: randomUUID(),
-            });
-            await waitFor(declined.json().turnId, 'succeeded');
-            assert.equal((await approvalsFor(held))[0].status, 'declined');
-            const text = `Sign in to the synthetic bank ${randomUUID()}`;
-            asked.add(text);
-            const permitted = await propose('Choose sign-in', input, 'sign_in', text);
-            assert.deepEqual(await approvalsFor(permitted), []);
-            assert.equal(methodBindings, 1);
-            const [form] = (
-              await pool.query(
-                'SELECT origin,kind,status FROM credential_requests WHERE turn_id=$1',
-                [permitted],
-              )
-            ).rows;
-            assert.deepEqual(form, { origin: input.origin, kind: 'method', status: 'pending' });
-          } finally {
-            allowMethodBrowser = false;
-          }
-        },
-      );
-      await inPart(
         'HTTP confirmations describe the exact request and bind it to the selected account',
         async () => {
           const { createAppGrantVault } = await import('../src/server/vault-app-grants.ts');
@@ -5012,7 +4952,7 @@ export const approvalCases = inParts(
                     connectionId,
                     JSON.stringify([{ ...paths[0], endpoint: `${origin}/replacement` }]),
                   ]);
-                return { run: true, because: 'read' };
+                return { run: true, source: 'read' };
               };
               const prompt = `Synthetic HTTP direct request ${randomUUID()}`;
               plans.set(prompt, {
@@ -5131,7 +5071,7 @@ export const approvalCases = inParts(
             const reply = 'Send the same synthetic request again.';
             plans.set(reply, { tool: 'apps', action: 'CONNECTED_HTTP', args });
             repeatDecision = 'new';
-            httpReview = async () => ({ run: true, because: 'read' });
+            httpReview = async () => ({ run: true, source: 'read' });
             wording.length = 0;
             const repeated = await request('POST', '/api/messages', {
               text: reply,
@@ -5437,58 +5377,6 @@ export const approvalCases = inParts(
           }
         },
       );
-      await inPart('sign-in approval preserves its exact displayed origin', async () => {
-        const origin = 'https://bank.example.test';
-        const input = {
-          origin,
-          label: 'Synthetic bank',
-          kind: 'method',
-          methods: [{ label: 'Continue with Identity', selector: '@identity' }],
-          message: 'Choose a sign-in method.',
-        };
-        const before = methodBindings;
-        allowMethodBrowser = true;
-        confirmationModel = (request) => {
-          const data = request.data as { action: string; args: { origin: string } };
-          assert.equal(data.action, 'NOD_vault_allow');
-          assert.equal(data.args.origin, origin);
-          return request.purpose === 'confirmation_review'
-            ? {
-                valid:
-                  request.text === `Can I use ${origin}?` &&
-                  JSON.stringify(request.literalValues) === JSON.stringify([origin]),
-              }
-            : { text: `Can I use ${origin}?`, action: 'Use saved sign-in' };
-        };
-        try {
-          const held = await propose('Choose sign-in', input, 'sign_in');
-          const [card] = await approvalsFor(held);
-          assert.equal(card.action, 'NOD_vault_allow');
-          assert.deepEqual(card.args, { origin, kind: 'sign_in' });
-          assert.equal(methodBindings, before);
-          repeatAfterConfirm = { tool: 'sign_in', action: 'Choose sign-in', args: input };
-          const response = await request('POST', '/api/messages', {
-            text: 'Yes',
-            replyToMessageId: card.confirmation_message_id,
-            approvalAnswer: { approvalId: card.id, approved: true },
-          });
-          assert.equal(response.statusCode, 200, response.body);
-          await waitFor(response.json().turnId, 'waiting|succeeded');
-          assert.equal((await approvalsFor(held))[0].status, 'completed');
-          assert.equal(methodBindings, before + 1);
-          const form = (
-            await pool.query(
-              'SELECT origin,kind,status FROM credential_requests WHERE turn_id=$1',
-              [response.json().turnId],
-            )
-          ).rows[0];
-          assert.deepEqual(form, { origin, kind: 'method', status: 'pending' });
-        } finally {
-          confirmationModel = undefined;
-          allowMethodBrowser = false;
-          repeatAfterConfirm = undefined;
-        }
-      });
       await inPart('MCP approval preserves the saved endpoint and dispatches once', async () => {
         const { McpServer } = await import('@modelcontextprotocol/sdk/server/mcp.js');
         const { StreamableHTTPServerTransport } =
@@ -5599,15 +5487,13 @@ export const approvalCases = inParts(
         const origin = 'https://bank.example.test';
         const input = {
           origin,
-          label: 'Synthetic cancellation login',
-          kind: 'password',
           passwordSelector: '@password',
           submitSelector: '@submit',
           message: 'Enter the synthetic password.',
         };
         const before = injected.length;
         let login: string | undefined;
-        for (const source of ['form', 'saved', 'card']) {
+        for (const source of ['saved', 'card']) {
           if (source === 'saved') {
             const saved = await request('POST', '/api/vault', {
               origin,
@@ -5675,19 +5561,11 @@ export const approvalCases = inParts(
                   ])
                 ).rows,
               );
-              token = (
-                source === 'card' ? /\/payments\/([a-f0-9-]{36})/ : /\/vault\/([A-Za-z0-9_-]{43})/
-              ).exec(messages)?.[1];
+              token = /\/payments\/([a-f0-9-]{36})/.exec(messages)?.[1];
               assert.ok(token);
-              consumption = request(
-                'POST',
-                source === 'card'
-                  ? `/api/payment-requests/${token}`
-                  : `/api/credential-requests/${token}`,
-                source === 'card'
-                  ? { code: '737' }
-                  : { password: 'Synthetic cancellation password' },
-              ).then((result) => result);
+              consumption = request('POST', `/api/payment-requests/${token}`, {
+                code: '737',
+              }).then((result) => result);
             }
             for (let attempt = 0; !entered && attempt < 300; attempt++) await delay(20);
             assert.equal(entered, true);
@@ -5698,19 +5576,10 @@ export const approvalCases = inParts(
             release();
             if (consumption) {
               const result = await consumption;
-              assert.equal(result.statusCode, source === 'card' ? 409 : 502, result.body);
+              assert.equal(result.statusCode, 409, result.body);
               assert.equal(
-                (
-                  await request(
-                    'POST',
-                    source === 'card'
-                      ? `/api/payment-requests/${token}`
-                      : `/api/credential-requests/${token}`,
-                    source === 'card'
-                      ? { code: '737' }
-                      : { password: 'Synthetic cancellation password' },
-                  )
-                ).statusCode,
+                (await request('POST', `/api/payment-requests/${token}`, { code: '737' }))
+                  .statusCode,
                 409,
               );
             }
@@ -5746,6 +5615,79 @@ export const approvalCases = inParts(
         assert.equal(injected.length, before + 1);
       });
       await inPart(
+        'sign-in hands the real page to the owner when no saved login can be entered',
+        async (t) => {
+          const previousOrigin = browserOrigin;
+          const previousUrl = browserUrl;
+          t.after(() => {
+            browserOrigin = previousOrigin;
+            browserUrl = previousUrl;
+          });
+          const origin = 'https://handoff.example.test';
+          browserOrigin = origin;
+          browserUrl = `${origin}/login`;
+          const message = 'Sign in to the synthetic website.';
+          const signIn = {
+            tool: 'sign_in',
+            action: 'Sign in',
+            args: {
+              origin,
+              usernameSelector: '@username',
+              passwordSelector: '@password',
+              submitSelector: '@submit',
+              message,
+            },
+          };
+          const handedOver = async (turnId: string) => {
+            const turn = (
+              await pool.query(
+                'SELECT status,waiting_reason,handoff_browser_id FROM turns WHERE id=$1',
+                [turnId],
+              )
+            ).rows[0];
+            assert.equal(turn.status, 'waiting');
+            assert.equal(turn.waiting_reason, 'question');
+            assert.ok(turn.handoff_browser_id);
+            const reply = (
+              await pool.query(
+                "SELECT text FROM messages WHERE turn_id=$1 AND role='assistant' ORDER BY created_at DESC LIMIT 1",
+                [turnId],
+              )
+            ).rows[0];
+            assert.equal(reply?.text, message);
+          };
+          const before = injected.length;
+          const unsaved = `Sign in to the synthetic handoff website ${randomUUID()}`;
+          asked.add(unsaved);
+          const first = await taskTurn(unsaved, [signIn], { wait: 'waiting' });
+          await handedOver(first.turnId);
+          assert.equal(injected.length, before);
+          assert.equal(
+            (await pool.query('SELECT 1 FROM vault_uses WHERE origin=$1', [origin])).rowCount,
+            0,
+          );
+          assert.deepEqual(await approvalsFor(first.turnId), []);
+
+          const saved = await request('POST', '/api/vault', {
+            label: 'Synthetic handoff login',
+            origin,
+            username: 'handoff@example.test',
+            password: 'Synthetic handoff password',
+          });
+          assert.equal(saved.statusCode, 200, saved.body);
+          const repeated = `Sign in twice to the synthetic handoff website ${randomUUID()}`;
+          asked.add(repeated);
+          const second = await taskTurn(repeated, [signIn, signIn], { wait: 'waiting' });
+          await handedOver(second.turnId);
+          assert.equal(injected.length, before + 1);
+          assert.equal(injected.at(-1)?.password, 'Synthetic handoff password');
+          assert.deepEqual(
+            (await pool.query('SELECT status FROM vault_uses WHERE origin=$1', [origin])).rows,
+            [{ status: 'submitted' }],
+          );
+        },
+      );
+      await inPart(
         'saved login consent keeps the account name and enters a code only with exact-origin consent',
         async () => {
           const origin = 'https://bank.example.test';
@@ -5762,7 +5704,6 @@ export const approvalCases = inParts(
           const login = saved.json().id as string;
           const input = {
             origin,
-            label: 'Synthetic bank',
             kind: 'otp',
             passwordSelector: '@code',
             submitSelector: '@verify',
@@ -5775,9 +5716,9 @@ export const approvalCases = inParts(
               'Enter saved login',
               kind === 'password'
                 ? {
-                    ...input,
-                    kind,
-                    label: 'Model-supplied account name',
+                    origin: input.origin,
+                    submitSelector: input.submitSelector,
+                    message: input.message,
                     savedLoginId: login,
                     usernameSelector: '@username',
                     passwordSelector: '@password',
@@ -5796,11 +5737,9 @@ export const approvalCases = inParts(
             assert.equal(typeof account, 'string');
             assert.ok(account.includes(saved.json().label));
             assert.ok(account.includes(saved.json().usernameHint));
-            assert.equal(account.includes('Model-supplied account name'), false);
             const confirmation = await confirmationFor(card);
             assert.ok(confirmation.includes(saved.json().label));
             assert.ok(confirmation.includes(saved.json().usernameHint));
-            assert.equal(confirmation.includes('Model-supplied account name'), false);
             assert.doesNotMatch(
               JSON.stringify({ checks, confirmation }),
               /synthetic-bank-password|JBSWY3DP|otpauth/i,
@@ -5827,11 +5766,6 @@ export const approvalCases = inParts(
           assert.ok([earliest, latest].includes(entry.code!));
           assert.equal(JSON.stringify(results.get(entered)).includes(entry.code!), false);
           assert.doesNotMatch(JSON.stringify(results.get(entered)), /JBSWY3DP|otpauth/i);
-          assert.equal(
-            (await pool.query('SELECT 1 FROM credential_requests WHERE turn_id=$1', [entered]))
-              .rowCount,
-            0,
-          );
           assert.deepEqual(
             (
               await pool.query(
@@ -5867,9 +5801,7 @@ export const approvalCases = inParts(
         ).rows[0];
         const input = {
           origin,
-          label: 'Synthetic www account',
           message: 'Sign in to the synthetic website.',
-          kind: 'password',
           usernameSelector: '@username',
           passwordSelector: '@password',
           submitSelector: '@submit',
@@ -7369,28 +7301,15 @@ export const approvalCases = inParts(
             'context hidden',
             'parent edit',
             'approval-backed',
-            'legacy snapshot',
           ])
             await t.test(
-              `Calendar schedule approval handles ${change} with frozen authority`,
+              `Calendar schedule approval keeps its frozen authority after ${change}`,
               async () => {
                 const fixture = await submitSchedule(change === 'approval-backed');
                 const { turn: id, approval: card } = fixture;
                 assert.equal(card.status, 'pending');
-                assert.deepEqual(
-                  card.details.verifiedInstructionRevision.sourceMessageIds,
-                  change === 'approval-backed'
-                    ? []
-                    : [fixture.sourceMessage, fixture.contextMessage],
-                );
                 const writes = writeCount();
                 const reads = readCount();
-                const succeeds = ['parent edit', 'approval-backed'].includes(change);
-                if (change === 'legacy snapshot')
-                  await pool.query(
-                    "UPDATE approvals SET details=jsonb_set(details,'{verifiedInstructionRevision}',(details->'verifiedInstructionRevision')-'sourceMessageIds') WHERE id=$1",
-                    [card.id],
-                  );
                 onRead = async () => {
                   if (change === 'source withdrawn')
                     await pool.query('UPDATE turns SET withdrawn=true WHERE id=$1', [
@@ -7413,15 +7332,13 @@ export const approvalCases = inParts(
                   assert.equal(accepted.statusCode, 200, accepted.body);
                   await waitFor(accepted.json().turnId, 'waiting|succeeded|failed');
                   const [saved] = await approvalsFor(id);
-                  assert.equal(saved.status, succeeds ? 'completed' : 'expired');
-                  assert.equal(writeCount(), writes + (succeeds ? 1 : 0));
-                  assert.equal(readCount(), reads + (change === 'legacy snapshot' ? 0 : 1));
+                  assert.equal(saved.status, 'completed');
+                  assert.equal(writeCount(), writes + 1);
+                  assert.equal(readCount(), reads + 1);
                   const frozen = (
                     await pool.query('SELECT authority FROM schedule_runs WHERE turn_id=$1', [id])
                   ).rows[0].authority;
                   assert.deepEqual(frozen, fixture.authority);
-                  if (['source withdrawn', 'context hidden'].includes(change))
-                    assert.match(JSON.stringify(saved), /withdrawn or unavailable/);
                 } finally {
                   onRead = undefined;
                   await pool.query('UPDATE turns SET withdrawn=false WHERE id=$1', [
@@ -7990,7 +7907,7 @@ export const approvalCases = inParts(
                 if (
                   !changed &&
                   typeof input[0] === 'string' &&
-                  input[0].startsWith('WITH authority AS') &&
+                  input[0].startsWith('WITH cleared AS') &&
                   input[1]?.[3] === taskId
                 ) {
                   changed = true;
@@ -8316,8 +8233,6 @@ export const approvalCases = inParts(
               action: 'Enter saved login',
               args: {
                 origin: 'https://bank.example.test',
-                label: 'Synthetic shutdown login',
-                kind: 'password',
                 savedLoginId: saved.json().id,
                 passwordSelector: '@password',
                 submitSelector: '@submit',
