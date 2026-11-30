@@ -17,6 +17,7 @@ import './components/schedule-run.css';
 import './components/model-failure.css';
 import './components/telegram-chat-link.css';
 import './components/private-entry.css';
+import './components/app-card-menu.css';
 import './components/app-discovery-dialog.css';
 import './components/composer.css';
 import './pages/chat.css';
