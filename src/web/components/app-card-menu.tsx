@@ -14,7 +14,6 @@ import {
   Input,
   Notice,
 } from './ui';
-import './app-card-menu.css';
 
 export function useMcpToolCounts(apps: Connection[] | null | undefined) {
   const [counts, setCounts] = useState<Record<string, number>>({});
