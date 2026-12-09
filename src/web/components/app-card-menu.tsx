@@ -219,10 +219,7 @@ export function AppCardMenu({
         <DialogContent
           className="app-rename-dialog"
           aria-busy={saving}
-          onCloseAutoFocus={(event) => {
-            event.preventDefault();
-            trigger.current?.focus({ preventScroll: true });
-          }}
+          finalFocus={() => trigger.current}
         >
           <DialogTitle>Rename {service.name}</DialogTitle>
           <DialogDescription>Nod and your confirmations use this name.</DialogDescription>
