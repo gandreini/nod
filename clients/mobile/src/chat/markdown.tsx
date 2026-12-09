@@ -136,10 +136,71 @@ const styles = StyleSheet.create({
   tableCell: { flexGrow: 1, paddingHorizontal: 12, paddingVertical: 8 },
 });
 
-function nodRenderer(connection: Connection, theme: Theme, show: (file: Artifact) => void) {
+export type Fade = { source: string; from: number; alpha(offset: number): number };
+
+function withAlpha(color: string, alpha: number) {
+  const hex = /^#([0-9a-f]{6})$/i.exec(color);
+  if (!hex) return color;
+  const value = parseInt(hex[1], 16);
+  return `rgba(${value >> 16}, ${(value >> 8) & 255}, ${value & 255}, ${alpha.toFixed(3)})`;
+}
+
+function fadingText(fade: Fade, at: number, content: string, color: string, key: () => string) {
+  const parts: ReactNode[] = [];
+  let plain = '';
+  let offset = at;
+  for (const piece of content.split(/(\s+)/)) {
+    const alpha = piece.trim() ? fade.alpha(offset) : 1;
+    offset += piece.length;
+    if (alpha >= 0.999) {
+      plain += piece;
+      continue;
+    }
+    if (plain) parts.push(plain);
+    plain = '';
+    parts.push(
+      <Text key={key()} style={{ color: withAlpha(color, alpha) }}>
+        {piece}
+      </Text>,
+    );
+  }
+  if (plain) parts.push(plain);
+  return parts;
+}
+
+function nodRenderer(
+  connection: Connection,
+  theme: Theme,
+  show: (file: Artifact) => void,
+  fade?: Fade,
+) {
   const renderer = new Renderer();
   const key = () => renderer.getKey();
   const baseList = renderer.list.bind(renderer);
+  let cursor = 0;
+
+  const text = (content: string | ReactNode[], styles?: TextStyle): ReactNode => {
+    let children: string | ReactNode[] = content;
+    if (fade && typeof content === 'string') {
+      const at = fade.source.indexOf(content, cursor);
+      if (at >= 0) {
+        cursor = at + content.length;
+        if (cursor > fade.from)
+          children = fadingText(
+            fade,
+            at,
+            content,
+            styles?.color?.toString() ?? theme.foreground,
+            key,
+          );
+      }
+    }
+    return (
+      <Text key={key()} selectable style={styles}>
+        {children}
+      </Text>
+    );
+  };
 
   const image = (uri: string, alt?: string, style?: ImageStyle, title?: string): ReactNode => {
     const label = alt || title || 'Image';
@@ -175,6 +236,7 @@ function nodRenderer(connection: Connection, theme: Theme, show: (file: Artifact
   };
 
   return Object.assign(renderer, {
+    text,
     code: (text: string, _language?: string, containerStyle?: ViewStyle, textStyle?: TextStyle) => (
       <CodeBlock
         key={key()}
@@ -291,7 +353,15 @@ function markdownStyles(theme: Theme) {
   };
 }
 
-export const Markdown = memo(function Markdown({ text, theme }: { text: string; theme: Theme }) {
+export const Markdown = memo(function Markdown({
+  text,
+  theme,
+  fade,
+}: {
+  text: string;
+  theme: Theme;
+  fade?: Fade;
+}) {
   const { connection } = useNodBase();
   const viewer = useFileViewer();
   const options = useMemo(
@@ -299,9 +369,9 @@ export const Markdown = memo(function Markdown({ text, theme }: { text: string; 
       ...markdownStyles(theme),
       colorScheme: theme.dark ? ('dark' as const) : ('light' as const),
       baseUrl: connection.origin,
-      renderer: nodRenderer(connection, theme, viewer.open),
+      renderer: nodRenderer(connection, theme, viewer.open, fade),
     }),
-    [connection, theme, viewer.open],
+    [connection, theme, viewer.open, fade],
   );
   const elements = useMarkdown(text, options);
   return (

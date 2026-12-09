@@ -44,7 +44,7 @@
       [
         "expo-audio",
         {
-          "microphonePermission": "Nod uses the microphone when you record a voice message or talk with Nod in a call."
+          "microphonePermission": "Nod uses the microphone when you dictate, record a voice message or talk with Nod in a call."
         }
       ],
       [

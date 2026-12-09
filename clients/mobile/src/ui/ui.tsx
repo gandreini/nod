@@ -160,13 +160,27 @@ export function Button({
   );
 }
 
-export function Notice({ text, onRetry }: { text: string; onRetry?: () => void }) {
+const retryFeedback = 800;
+
+export function Notice({ text, onRetry }: { text: string; onRetry?: () => unknown }) {
   const theme = useTheme();
+  const [retrying, setRetrying] = useState(false);
   useEffect(() => {
     if (Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(text);
   }, [text]);
-  return (
-    <View style={[styles.notice, { backgroundColor: theme.errorSoft }]}>
+  const retry = () => {
+    if (!onRetry || retrying) return;
+    setRetrying(true);
+    const started = Date.now();
+    void Promise.resolve()
+      .then(onRetry)
+      .catch(() => undefined)
+      .finally(() =>
+        setTimeout(() => setRetrying(false), Math.max(0, retryFeedback - (Date.now() - started))),
+      );
+  };
+  const content = (
+    <>
       <Text
         style={[styles.small, styles.fill, { color: theme.error }]}
         accessibilityLiveRegion="polite"
@@ -174,16 +188,31 @@ export function Notice({ text, onRetry }: { text: string; onRetry?: () => void }
         {text}
       </Text>
       {onRetry ? (
-        <Pressable
-          onPress={onRetry}
-          hitSlop={13}
-          accessibilityRole="button"
-          accessibilityLabel="Retry"
-        >
-          <RefreshCw size={18} color={theme.error} />
-        </Pressable>
+        <View style={styles.noticeAction}>
+          {retrying ? (
+            <ActivityIndicator size="small" color={theme.error} />
+          ) : (
+            <RefreshCw size={18} color={theme.error} />
+          )}
+        </View>
       ) : null}
-    </View>
+    </>
+  );
+  if (!onRetry)
+    return <View style={[styles.notice, { backgroundColor: theme.errorSoft }]}>{content}</View>;
+  return (
+    <Pressable
+      onPress={retry}
+      accessibilityRole="button"
+      accessibilityLabel={`${text} Retry`}
+      accessibilityState={{ busy: retrying }}
+      style={({ pressed }) => [
+        styles.notice,
+        { backgroundColor: theme.errorSoft, opacity: pressed ? 0.7 : 1 },
+      ]}
+    >
+      {content}
+    </Pressable>
   );
 }
 
@@ -409,6 +438,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.card,
     padding: 12,
   },
+  noticeAction: { width: 20, height: 20, alignItems: 'center', justifyContent: 'center' },
   small: { fontFamily: font.regular, fontSize: 13, lineHeight: 18 },
   body: { fontFamily: font.regular, fontSize: 15, lineHeight: 22 },
   section: {

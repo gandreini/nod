@@ -324,27 +324,22 @@ export function ApprovalCard({
   );
 }
 
-export function CodeRequestCard({ kind, theme }: { kind: 'otp' | 'payment'; theme: Theme }) {
-  const otp = kind === 'otp';
+export function CodeRequestCard({ theme }: { theme: Theme }) {
   return (
     <Card theme={theme}>
       <View style={styles.heading}>
         <Text style={[styles.caption, { color: theme.mutedForeground }]}>
-          {otp ? 'Waiting for a verification code' : 'Waiting for a security code'}
+          Waiting for a security code
         </Text>
-        <Text style={[styles.title, { color: theme.foreground }]}>
-          {otp ? 'Verification code' : 'Card security code'}
-        </Text>
+        <Text style={[styles.title, { color: theme.foreground }]}>Card security code</Text>
       </View>
       <View style={styles.slots} accessible={false} importantForAccessibility="no-hide-descendants">
-        {Array.from({ length: otp ? 6 : 3 }, (_, index) => (
+        {Array.from({ length: 3 }, (_, index) => (
           <View key={index} style={[styles.slot, { borderColor: theme.border }]} />
         ))}
       </View>
       <Text style={[styles.codeHint, { color: theme.secondary }]} accessibilityLiveRegion="polite">
-        {otp
-          ? 'Send the code by itself in the message box. Nod enters it privately and hides it in this chat.'
-          : 'Send the 3- or 4-digit code from your card by itself in the message box.'}
+        Send the 3- or 4-digit code from your card by itself in the message box.
       </Text>
     </Card>
   );

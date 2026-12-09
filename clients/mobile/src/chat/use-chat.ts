@@ -307,8 +307,8 @@ export function useChat(connection: Connection, onRefused: (notice: string) => v
 
   const reconnect = useCallback(() => {
     reconnectEvents();
-    void refresh();
     setVoiceError(undefined);
+    return refresh(true);
   }, [reconnectEvents, refresh]);
 
   const answer: Answer = useCallback(

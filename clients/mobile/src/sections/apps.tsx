@@ -347,7 +347,11 @@ export function AppsScreen() {
           name={open.service.name}
           theme={theme}
           onClose={close}
-          onRefresh={mcpAccounts(open.accounts).length ? () => void refreshTools(open) : undefined}
+          onRefresh={
+            counted.data && mcpAccounts(open.accounts).length
+              ? () => void refreshTools(open)
+              : undefined
+          }
           onRename={
             open.service.canRename ? () => setSheet({ kind: 'rename', key: open.key }) : undefined
           }

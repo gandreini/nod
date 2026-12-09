@@ -19,6 +19,7 @@ import { sendable } from '../files/attachments';
 import { Composer } from './composer';
 import { useAttachments } from '../files/use-attachments';
 import { useVoiceRecorder } from '../voice/voice';
+import { useDictation } from '../voice/dictation';
 import { prepareTranscription } from '../files/uploads';
 
 const maxRecordingSeconds = 300;
@@ -117,11 +118,12 @@ export function ChatComposer({
   onNotice(height: number): void;
   onLatest(): void;
 }) {
-  const { connection, chat } = useNod();
+  const { connection, chat, capabilities, refused } = useNod();
   const [draft, setDraft] = useState('');
   const voice = useVoiceRecorder();
-  const voiceNow = useRef(voice);
-  voiceNow.current = voice;
+  const dictation = useDictation(connection, refused);
+  const voiceNow = useRef({ voice, dictation });
+  voiceNow.current = { voice, dictation };
   const files = useAttachments(connection);
   const [attaching, setAttaching] = useState(false);
   const [notice, setNotice] = useState<string>();
@@ -131,7 +133,7 @@ export function ChatComposer({
     (item) => item.audio && item.status !== 'failed' && item.status !== 'sent',
   );
 
-  const noticeText = voice.error ?? files.error ?? chat.notice ?? notice;
+  const noticeText = voice.error ?? dictation.error ?? files.error ?? chat.notice ?? notice;
 
   useEffect(() => {
     if (voice.active && voice.seconds >= maxRecordingSeconds) void finishVoice();
@@ -140,7 +142,8 @@ export function ChatComposer({
   useFocusEffect(
     useCallback(
       () => () => {
-        if (voiceNow.current.active) voiceNow.current.cancel();
+        if (voiceNow.current.voice.active) voiceNow.current.voice.cancel();
+        voiceNow.current.dictation.cancel();
       },
       [],
     ),
@@ -153,8 +156,8 @@ export function ChatComposer({
     onLatest();
   }
 
-  function submit() {
-    const text = draft.trim();
+  function submit(spoken?: string) {
+    const text = (spoken ?? draft).trim();
     if (!sendable(text, files.drafts)) return;
     chat.send(text, files.drafts);
     setDraft('');
@@ -175,6 +178,7 @@ export function ChatComposer({
           theme={theme}
           onDismiss={() => {
             voice.clearError();
+            dictation.clearError();
             files.clearError();
             chat.clearNotice();
             setNotice(undefined);
@@ -188,7 +192,30 @@ export function ChatComposer({
           ready={chat.ready}
           working={chat.working}
           recording={voice.active ? { seconds: voice.seconds, levels: voice.levels } : undefined}
-          onSubmit={submit}
+          dictation={dictation.active ? { ...dictation.text, levels: dictation.levels } : undefined}
+          onDictate={
+            capabilities.dictation
+              ? () => {
+                  if (voiceBusy)
+                    return setNotice(
+                      'Wait for your voice message to finish sending, or delete it.',
+                    );
+                  void dictation.start(draft);
+                }
+              : undefined
+          }
+          onCancelDictation={dictation.cancel}
+          onFinishDictation={() =>
+            void dictation.finish().then((text) => {
+              if (text !== null) setDraft(text);
+            })
+          }
+          onSendDictation={() =>
+            void dictation.finish().then((text) => {
+              if (text !== null) submit(text);
+            })
+          }
+          onSubmit={() => submit()}
           stopping={stopping}
           onStop={() => {
             setStopping(true);

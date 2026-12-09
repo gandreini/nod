@@ -43,20 +43,33 @@ function loudness(data: ArrayBuffer | ArrayBufferView) {
 const floorLevel = 0.06;
 const barCount = 40;
 
+export function levelMeter() {
+  let recent: number[] = [];
+  let peak = 0.02;
+  return {
+    push(data: ArrayBuffer) {
+      const value = loudness(data);
+      peak = Math.max(value, peak * 0.985, 0.012);
+      const bar = Math.min(1, Math.max(floorLevel, Math.sqrt(value / peak)));
+      recent = [...recent.slice(-(barCount - 1)), bar];
+    },
+    reset() {
+      recent = [];
+      peak = 0.02;
+    },
+    bars: () => recent,
+  };
+}
+
 export function useVoiceRecorder() {
-  const recent = useRef<number[]>([]);
-  const peak = useRef(0.02);
+  const meter = useRef(levelMeter()).current;
   const recording = useRef(false);
   const { stream } = useAudioStream({
     sampleRate: 16000,
     channels: 1,
     encoding: 'int16',
     onBuffer: (buffer) => {
-      if (!recording.current) return;
-      const value = loudness(buffer.data);
-      peak.current = Math.max(value, peak.current * 0.985, 0.012);
-      const bar = Math.min(1, Math.max(floorLevel, Math.sqrt(value / peak.current)));
-      recent.current = [...recent.current.slice(-(barCount - 1)), bar];
+      if (recording.current) meter.push(buffer.data);
     },
   });
   const [active, setActive] = useState(false);
@@ -91,7 +104,7 @@ export function useVoiceRecorder() {
     recording.current = true;
     const timer = setInterval(() => {
       setSeconds((Date.now() - started.current) / 1000);
-      setLevels(recent.current);
+      setLevels(meter.bars());
     }, 100);
     return () => {
       recording.current = false;
@@ -114,8 +127,7 @@ export function useVoiceRecorder() {
       await stream.start();
       await stream.startFileRecordingAsync({ format: 'wav' });
       started.current = Date.now();
-      recent.current = [];
-      peak.current = 0.02;
+      meter.reset();
       setSeconds(0);
       setLevels([]);
       setActive(true);

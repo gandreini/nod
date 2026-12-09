@@ -464,6 +464,9 @@ export function GalleryScreen() {
           onSubmit={noop}
           onStop={noop}
           onRecord={noop}
+          onCancelDictation={noop}
+          onFinishDictation={noop}
+          onSendDictation={noop}
           onCancelRecording={noop}
           onSendRecording={noop}
           onAttach={noop}
@@ -480,6 +483,9 @@ export function GalleryScreen() {
           onSubmit={noop}
           onStop={noop}
           onRecord={noop}
+          onCancelDictation={noop}
+          onFinishDictation={noop}
+          onSendDictation={noop}
           onCancelRecording={noop}
           onSendRecording={noop}
           onAttach={noop}
@@ -496,6 +502,9 @@ export function GalleryScreen() {
           onSubmit={noop}
           onStop={noop}
           onRecord={noop}
+          onCancelDictation={noop}
+          onFinishDictation={noop}
+          onSendDictation={noop}
           onCancelRecording={noop}
           onSendRecording={noop}
           onAttach={noop}
@@ -513,6 +522,9 @@ export function GalleryScreen() {
           onSubmit={noop}
           onStop={noop}
           onRecord={noop}
+          onCancelDictation={noop}
+          onFinishDictation={noop}
+          onSendDictation={noop}
           onCancelRecording={noop}
           onSendRecording={noop}
           onAttach={noop}
@@ -530,6 +542,9 @@ export function GalleryScreen() {
           onSubmit={noop}
           onStop={noop}
           onRecord={noop}
+          onCancelDictation={noop}
+          onFinishDictation={noop}
+          onSendDictation={noop}
           onCancelRecording={noop}
           onSendRecording={noop}
           onAttach={noop}

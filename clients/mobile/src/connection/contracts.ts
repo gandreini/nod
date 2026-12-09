@@ -18,7 +18,6 @@ export type {
   Turn,
   VerificationRequest,
   VaultListEntry,
-  VaultSession,
 } from '../../../../src/shared/contracts';
 export type { AnswerChoice, QuestionAnswer } from '../../../../src/shared/answer-choices';
 export { choiceAnswerText, splitQuestion } from '../../../../src/shared/answer-choices';

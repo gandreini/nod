@@ -9,6 +9,7 @@ import {
   Text,
   View,
   useWindowDimensions,
+  type LayoutChangeEvent,
 } from 'react-native';
 import { artifactSource } from '../connection/api';
 import {
@@ -22,7 +23,15 @@ import {
 import { type LocalFile, type Outgoing, type Recording } from './chat-state';
 import { Connection } from '../connection/connection';
 import { splitQuestion, type Artifact, type Message } from '../connection/contracts';
+import Reanimated, {
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withSpring,
+} from 'react-native-reanimated';
 import { Markdown } from './markdown';
+import { useStreamReveal } from './stream-reveal';
+import { useInflate } from '../ui/inflate';
 import { ownedArtifact } from '../connection/links';
 import { font, radius, type Theme } from '../ui/theme';
 import { MessageAttachments } from '../files/attachment-views';
@@ -134,6 +143,7 @@ function OutgoingMessage({
         local={outgoing.files}
         recording={outgoing.audio}
         dim={outgoing.status === 'sent' ? 1 : 0.5}
+        entering
         connection={connection}
         theme={theme}
       >
@@ -171,6 +181,7 @@ export function UserBubble({
   dim = 1,
   audio,
   files,
+  entering = false,
   children,
 }: {
   text: string;
@@ -178,17 +189,20 @@ export function UserBubble({
   dim?: number;
   audio?: React.ReactNode;
   files?: React.ReactNode;
+  entering?: boolean;
   children?: React.ReactNode;
 }) {
+  const inflate = useInflate(entering, 'end', dim);
   return (
     <View style={[styles.userRow, styles.userStack]}>
       {files ? <View style={{ opacity: dim }}>{files}</View> : null}
       {text || audio ? (
-        <View
+        <Reanimated.View
           style={[
             styles.userBubble,
             audio ? styles.audioBubble : null,
-            { backgroundColor: theme.chatSent, opacity: dim },
+            { backgroundColor: theme.chatSent },
+            inflate,
           ]}
         >
           {audio}
@@ -199,7 +213,7 @@ export function UserBubble({
               {text}
             </Text>
           )}
-        </View>
+        </Reanimated.View>
       ) : null}
       {children}
     </View>
@@ -222,6 +236,7 @@ function UserMessage({
   local,
   recording,
   dim,
+  entering,
   connection,
   theme,
   children,
@@ -232,6 +247,7 @@ function UserMessage({
   local?: LocalFile[];
   recording?: Recording;
   dim?: number;
+  entering?: boolean;
   connection: Connection;
   theme: Theme;
   children?: React.ReactNode;
@@ -242,6 +258,7 @@ function UserMessage({
       text={audio ? (transcript ?? text) : text}
       theme={theme}
       dim={dim}
+      entering={entering}
       files={
         files.length || local?.length ? (
           <MessageAttachments
@@ -287,14 +304,16 @@ export function AssistantMessage({
   handoff,
   codeRequest,
   onOpenBrowser,
+  entering = false,
 }: {
   message: Message;
   connection: Connection;
   theme: Theme;
   pending: boolean;
+  entering?: boolean;
   onAnswer: Answer;
   handoff?: HandoffState;
-  codeRequest?: 'otp' | 'payment';
+  codeRequest?: boolean;
   onOpenBrowser?(messageId: string): void;
 }) {
   const { audio, files } = splitAudio(message.attachments);
@@ -304,14 +323,16 @@ export function AssistantMessage({
     : { lead: message.text, question: '' };
   const links = [...lead.matchAll(connectLink)];
   const text = links.length ? lead.replace(connectLink, '').trim() : lead;
+  const inflate = useInflate(entering, 'start');
   return (
     <View style={styles.stack}>
       {audio || text ? (
-        <View
+        <Reanimated.View
           style={[
             styles.assistantBubble,
             audio ? styles.audioBubble : null,
             { backgroundColor: theme.chatReceived },
+            inflate,
           ]}
         >
           {audio ? (
@@ -324,7 +345,7 @@ export function AssistantMessage({
             />
           ) : null}
           {text ? <Markdown text={text} theme={theme} /> : null}
-        </View>
+        </Reanimated.View>
       ) : null}
       {message.approval ? (
         <ApprovalCard message={message} question={question} theme={theme} onAnswer={onAnswer} />
@@ -347,8 +368,37 @@ export function AssistantMessage({
       {handoff ? (
         <BrowserCard state={handoff} theme={theme} onOpen={() => onOpenBrowser?.(message.id)} />
       ) : null}
-      {codeRequest ? <CodeRequestCard kind={codeRequest} theme={theme} /> : null}
+      {codeRequest ? <CodeRequestCard theme={theme} /> : null}
     </View>
+  );
+}
+
+const grow = { stiffness: 484, damping: 44, mass: 1, overshootClamping: true };
+
+function StreamBubble({ text, theme }: { text: string; theme: Theme }) {
+  const reduce = useReducedMotion();
+  const inflate = useInflate(true, 'start');
+  const { shown, fade } = useStreamReveal(text);
+  const measured = useRef(false);
+  const height = useSharedValue(-1);
+  const sized = useAnimatedStyle(() => (height.value < 0 ? {} : { height: height.value }));
+  const onLayout = (event: LayoutChangeEvent) => {
+    const next = event.nativeEvent.layout.height;
+    if (!measured.current || reduce) {
+      measured.current = true;
+      height.value = next;
+      return;
+    }
+    height.value = withSpring(next, grow);
+  };
+  return (
+    <Reanimated.View
+      style={[styles.streamBubble, { backgroundColor: theme.chatReceived }, sized, inflate]}
+    >
+      <View style={styles.streamContent} onLayout={onLayout}>
+        <Markdown text={shown} theme={theme} fade={fade} />
+      </View>
+    </Reanimated.View>
   );
 }
 
@@ -356,6 +406,7 @@ export const ChatRow = memo(function ChatRow({
   message,
   outgoing,
   stream,
+  fresh,
   pending,
   connection,
   theme,
@@ -369,22 +420,18 @@ export const ChatRow = memo(function ChatRow({
   message?: Message;
   outgoing?: Outgoing;
   stream?: string;
+  fresh?: boolean;
   pending: boolean;
   connection: Connection;
   theme: Theme;
   handoff?: HandoffState;
-  codeRequest?: 'otp' | 'payment';
+  codeRequest?: boolean;
   onAnswer: Answer;
   onRetry(id: string): void;
   onDiscard(id: string): void;
   onOpenBrowser(messageId: string): void;
 }) {
-  if (stream !== undefined)
-    return (
-      <View style={[styles.assistantBubble, { backgroundColor: theme.chatReceived }]}>
-        <Markdown text={stream} theme={theme} />
-      </View>
-    );
+  if (stream !== undefined) return <StreamBubble text={stream} theme={theme} />;
   if (outgoing)
     return (
       <OutgoingMessage
@@ -412,6 +459,7 @@ export const ChatRow = memo(function ChatRow({
       connection={connection}
       theme={theme}
       pending={pending}
+      entering={fresh}
       onAnswer={onAnswer}
       handoff={handoff}
       codeRequest={codeRequest}
@@ -444,6 +492,16 @@ const styles = StyleSheet.create({
     borderBottomRightRadius: radius.bubble,
     borderBottomLeftRadius: 4,
   },
+  streamBubble: {
+    alignSelf: 'flex-start',
+    maxWidth: '92%',
+    overflow: 'hidden',
+    borderTopLeftRadius: radius.bubble,
+    borderTopRightRadius: radius.bubble,
+    borderBottomRightRadius: radius.bubble,
+    borderBottomLeftRadius: 4,
+  },
+  streamContent: { paddingHorizontal: 16, paddingVertical: 12 },
   messageText: { fontFamily: font.regular, fontSize: 17, lineHeight: 25 },
   unsent: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 16 },
   unsentStatus: { flexDirection: 'row', alignItems: 'center', gap: 6 },

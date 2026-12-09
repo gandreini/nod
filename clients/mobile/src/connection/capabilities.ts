@@ -4,6 +4,7 @@ import type { Connection } from './connection';
 export interface Capabilities {
   push?: { version: number; platforms: string[] };
   voice?: { version: number };
+  dictation?: { version: number };
 }
 
 function version(value: unknown) {
@@ -14,7 +15,11 @@ function version(value: unknown) {
 export function parseCapabilities(value: unknown): Capabilities {
   const features = (value as { features?: unknown } | null)?.features;
   if (!features || typeof features !== 'object' || Array.isArray(features)) return {};
-  const { push, voice } = features as { push?: { platforms?: unknown }; voice?: unknown };
+  const { push, voice, dictation } = features as {
+    push?: { platforms?: unknown };
+    voice?: unknown;
+    dictation?: unknown;
+  };
   const parsed: Capabilities = {};
   const pushVersion = version(push);
   if (
@@ -25,6 +30,8 @@ export function parseCapabilities(value: unknown): Capabilities {
     parsed.push = { version: pushVersion, platforms: push.platforms as string[] };
   const voiceVersion = version(voice);
   if (voiceVersion !== undefined) parsed.voice = { version: voiceVersion };
+  const dictationVersion = version(dictation);
+  if (dictationVersion !== undefined) parsed.dictation = { version: dictationVersion };
   return parsed;
 }
 

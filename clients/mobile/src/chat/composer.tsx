@@ -1,8 +1,24 @@
 import { ArrowUp, Mic, Plus, Square, X } from '../ui/icons';
 import { DraftStrip } from '../files/attachment-views';
 import { sendable, type Draft } from '../files/attachments';
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { Animated, Easing, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ComponentRef,
+  type ReactNode,
+} from 'react';
+import {
+  Animated,
+  Easing,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { font, radius, type Theme } from '../ui/theme';
 import { clock, Levels } from '../voice/voice';
 
@@ -13,11 +29,16 @@ export function Composer({
   ready,
   working,
   recording,
+  dictation,
   micBlocked,
   onSubmit,
   onStop,
   stopping = false,
   onRecord,
+  onDictate,
+  onCancelDictation,
+  onFinishDictation,
+  onSendDictation,
   onCancelRecording,
   onSendRecording,
   drafts = [],
@@ -31,11 +52,16 @@ export function Composer({
   ready: boolean;
   working: boolean;
   recording?: { seconds: number; levels: number[] };
+  dictation?: { committed: string; partial: string; levels: number[] };
   micBlocked?: boolean;
   onSubmit(): void;
   onStop(): void;
   stopping?: boolean;
   onRecord(): void;
+  onDictate?(): void;
+  onCancelDictation(): void;
+  onFinishDictation(): void;
+  onSendDictation(): void;
   onCancelRecording(): void;
   onSendRecording(): void;
   drafts?: Draft[];
@@ -60,114 +86,213 @@ export function Composer({
         },
       ]}
     >
-      {!recording && drafts.length ? (
+      {!recording && !dictation && drafts.length ? (
         <DraftStrip drafts={drafts} theme={theme} onRemove={onRemoveDraft} onRetry={onRetryDraft} />
       ) : null}
-      <View style={styles.row}>
-        {recording ? (
-          <>
-            <Pressable
-              onPress={onCancelRecording}
-              accessibilityRole="button"
-              accessibilityLabel="Cancel recording"
-              hitSlop={8}
-              style={({ pressed }) => [
-                styles.button,
-                { backgroundColor: pressed ? theme.controlActive : theme.control },
-              ]}
-            >
-              <X size={18} color={theme.foreground} />
-            </Pressable>
-            <View style={styles.recording}>
-              <Text style={[styles.timer, { color: theme.foreground }]}>
-                {clock(recording.seconds)}
-              </Text>
-              <Levels levels={recording.levels} theme={theme} />
-            </View>
-            <Pressable
-              onPress={onSendRecording}
-              hitSlop={4}
-              accessibilityRole="button"
-              accessibilityLabel="Send voice message"
-              style={({ pressed }) => [
-                styles.button,
-                {
-                  backgroundColor: pressed ? theme.primaryPressed : theme.primary,
-                  transform: [{ scale: pressed ? 0.96 : 1 }],
-                },
-              ]}
-            >
-              <ArrowUp size={20} color={theme.primaryForeground} />
-            </Pressable>
-          </>
-        ) : (
-          <>
-            <Pressable
-              onPress={onAttach}
-              disabled={!ready}
-              hitSlop={4}
-              accessibilityRole="button"
-              accessibilityLabel="Add a photo or file"
-              style={({ pressed }) => [
-                styles.button,
-                { backgroundColor: pressed ? theme.controlActive : theme.control },
-              ]}
-            >
-              <Plus size={22} color={theme.foreground} />
-            </Pressable>
-            <TextInput
-              value={draft}
-              onChangeText={onDraft}
-              placeholder="Message Nod"
-              placeholderTextColor={theme.placeholder}
-              cursorColor={theme.accent}
-              selectionColor={theme.primary}
-              selectionHandleColor={theme.accent}
-              multiline
-              style={[styles.input, { color: theme.foreground }]}
-              testID="composer-input"
-              accessibilityLabel="Message"
-            />
-            {action === 'send' ? (
-              <ActionButton
-                kind="send"
-                color={canSend ? theme.primary : theme.inset}
-                pressed={theme.primaryPressed}
-                onPress={onSubmit}
-                disabled={!ready || !canSend}
-                label="Send"
-                testID="composer-send"
+      {dictation ? (
+        <DictationBar
+          theme={theme}
+          dictation={dictation}
+          ready={ready}
+          onCancel={onCancelDictation}
+          onFinish={onFinishDictation}
+          onSend={onSendDictation}
+        />
+      ) : (
+        <View style={styles.row}>
+          {recording ? (
+            <>
+              <Pressable
+                onPress={onCancelRecording}
+                accessibilityRole="button"
+                accessibilityLabel="Cancel recording"
+                hitSlop={8}
+                style={({ pressed }) => [
+                  styles.button,
+                  { backgroundColor: pressed ? theme.controlActive : theme.control },
+                ]}
               >
-                <ArrowUp
-                  size={20}
-                  color={canSend ? theme.primaryForeground : theme.mutedForeground}
-                />
-              </ActionButton>
-            ) : action === 'stop' ? (
-              <ActionButton
-                kind="stop"
-                color={theme.control}
-                pressed={theme.controlActive}
-                onPress={onStop}
-                disabled={stopping}
-                label={stopping ? 'Stopping all work' : 'Stop all work'}
+                <X size={18} color={theme.foreground} />
+              </Pressable>
+              <View style={styles.recording}>
+                <Text style={[styles.timer, { color: theme.foreground }]}>
+                  {clock(recording.seconds)}
+                </Text>
+                <Levels levels={recording.levels} theme={theme} />
+              </View>
+              <Pressable
+                onPress={onSendRecording}
+                hitSlop={4}
+                accessibilityRole="button"
+                accessibilityLabel="Send voice message"
+                style={({ pressed }) => [
+                  styles.button,
+                  {
+                    backgroundColor: pressed ? theme.primaryPressed : theme.primary,
+                    transform: [{ scale: pressed ? 0.96 : 1 }],
+                  },
+                ]}
               >
-                <Square size={14} color={theme.foreground} solid />
-              </ActionButton>
-            ) : (
-              <ActionButton
-                kind="mic"
-                color={theme.surface}
-                pressed={theme.controlActive}
-                onPress={onRecord}
+                <ArrowUp size={20} color={theme.primaryForeground} />
+              </Pressable>
+            </>
+          ) : (
+            <>
+              <Pressable
+                onPress={onAttach}
                 disabled={!ready}
-                label="Record a voice message"
+                hitSlop={4}
+                accessibilityRole="button"
+                accessibilityLabel="Add a photo or file"
+                style={({ pressed }) => [
+                  styles.button,
+                  { backgroundColor: pressed ? theme.controlActive : theme.control },
+                ]}
               >
-                <Mic size={20} color={micBlocked ? theme.placeholder : theme.foreground} />
-              </ActionButton>
-            )}
-          </>
-        )}
+                <Plus size={22} color={theme.foreground} />
+              </Pressable>
+              <TextInput
+                value={draft}
+                onChangeText={onDraft}
+                placeholder="Message Nod"
+                placeholderTextColor={theme.placeholder}
+                cursorColor={theme.accent}
+                selectionColor={theme.primary}
+                selectionHandleColor={theme.accent}
+                multiline
+                style={[styles.input, { color: theme.foreground }]}
+                testID="composer-input"
+                accessibilityLabel="Message"
+              />
+              {action === 'send' ? (
+                <ActionButton
+                  kind="send"
+                  color={canSend ? theme.primary : theme.inset}
+                  pressed={theme.primaryPressed}
+                  onPress={onSubmit}
+                  disabled={!ready || !canSend}
+                  label="Send"
+                  testID="composer-send"
+                >
+                  <ArrowUp
+                    size={20}
+                    color={canSend ? theme.primaryForeground : theme.mutedForeground}
+                  />
+                </ActionButton>
+              ) : action === 'stop' ? (
+                <ActionButton
+                  kind="stop"
+                  color={theme.control}
+                  pressed={theme.controlActive}
+                  onPress={onStop}
+                  disabled={stopping}
+                  label={stopping ? 'Stopping all work' : 'Stop all work'}
+                >
+                  <Square size={14} color={theme.foreground} solid />
+                </ActionButton>
+              ) : (
+                <ActionButton
+                  kind="mic"
+                  color={theme.surface}
+                  pressed={theme.controlActive}
+                  onPress={onDictate ?? onRecord}
+                  onLongPress={onDictate ? onRecord : undefined}
+                  disabled={!ready}
+                  label={onDictate ? 'Dictate' : 'Record a voice message'}
+                  hint={onDictate ? 'Hold to record a voice message instead' : undefined}
+                >
+                  <Mic size={20} color={micBlocked ? theme.placeholder : theme.foreground} />
+                </ActionButton>
+              )}
+            </>
+          )}
+        </View>
+      )}
+    </View>
+  );
+}
+
+function DictationBar({
+  theme,
+  dictation,
+  ready,
+  onCancel,
+  onFinish,
+  onSend,
+}: {
+  theme: Theme;
+  dictation: { committed: string; partial: string; levels: number[] };
+  ready: boolean;
+  onCancel(): void;
+  onFinish(): void;
+  onSend(): void;
+}) {
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const empty = !dictation.committed && !dictation.partial;
+  return (
+    <View style={styles.dictation}>
+      <ScrollView
+        ref={scroll}
+        style={styles.spoken}
+        onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: false })}
+      >
+        <Text
+          style={[styles.spokenText, { color: empty ? theme.placeholder : theme.foreground }]}
+          accessibilityLiveRegion="polite"
+        >
+          {empty ? 'Listening…' : dictation.committed}
+          {dictation.partial ? (
+            <Text style={{ color: theme.mutedForeground }}>
+              {dictation.committed ? ' ' : ''}
+              {dictation.partial}
+            </Text>
+          ) : null}
+        </Text>
+      </ScrollView>
+      <View style={styles.row}>
+        <Pressable
+          onPress={onCancel}
+          accessibilityRole="button"
+          accessibilityLabel="Cancel dictation"
+          hitSlop={8}
+          style={({ pressed }) => [
+            styles.button,
+            { backgroundColor: pressed ? theme.controlActive : theme.control },
+          ]}
+        >
+          <X size={18} color={theme.foreground} />
+        </Pressable>
+        <View style={styles.recording}>
+          <Levels levels={dictation.levels} theme={theme} />
+        </View>
+        <Pressable
+          onPress={onFinish}
+          accessibilityRole="button"
+          accessibilityLabel="Stop dictation"
+          hitSlop={4}
+          style={({ pressed }) => [
+            styles.button,
+            { backgroundColor: pressed ? theme.controlActive : theme.control },
+          ]}
+        >
+          <Square size={14} color={theme.foreground} solid />
+        </Pressable>
+        <Pressable
+          onPress={onSend}
+          disabled={!ready}
+          hitSlop={4}
+          accessibilityRole="button"
+          accessibilityLabel="Send"
+          style={({ pressed }) => [
+            styles.button,
+            {
+              backgroundColor: pressed ? theme.primaryPressed : theme.primary,
+              transform: [{ scale: pressed ? 0.96 : 1 }],
+            },
+          ]}
+        >
+          <ArrowUp size={20} color={theme.primaryForeground} />
+        </Pressable>
       </View>
     </View>
   );
@@ -180,8 +305,10 @@ function ActionButton({
   color,
   pressed,
   onPress,
+  onLongPress,
   disabled,
   label,
+  hint,
   testID,
   children,
 }: {
@@ -189,8 +316,10 @@ function ActionButton({
   color: string;
   pressed: string;
   onPress(): void;
+  onLongPress?(): void;
   disabled?: boolean;
   label: string;
+  hint?: string;
   testID?: string;
   children: ReactNode;
 }) {
@@ -227,9 +356,11 @@ function ActionButton({
   return (
     <Pressable
       onPress={onPress}
+      onLongPress={onLongPress}
       disabled={disabled}
       accessibilityRole="button"
       accessibilityLabel={label}
+      accessibilityHint={hint}
       accessibilityState={disabled ? { disabled } : undefined}
       testID={testID}
       hitSlop={4}
@@ -297,6 +428,9 @@ function ActionButton({
 
 const styles = StyleSheet.create({
   recording: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 40 },
+  dictation: { gap: 8 },
+  spoken: { maxHeight: 160, paddingHorizontal: 8 },
+  spokenText: { fontFamily: font.regular, fontSize: 15, lineHeight: 22, paddingTop: 4 },
   timer: { fontFamily: font.medium, fontSize: 15, fontVariant: ['tabular-nums'], minWidth: 40 },
   row: { flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
   composer: {

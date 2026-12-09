@@ -57,15 +57,11 @@ describe('chat state', () => {
     assert.equal(claimCallStart(20_000), true);
   });
 
-  test('a code sent while Nod waits for one is masked, and nothing else is', () => {
-    const otp = [{ id: 'r1', turnId: 't1', kind: 'otp' as const }];
+  test('a card code sent while Nod waits for one is masked, and nothing else is', () => {
     const card = [{ id: 'r2', turnId: 't1', kind: 'payment' as const }];
-    assert.equal(privateCode('482913', otp), 'Verification code sent securely.');
-    assert.equal(privateCode('the code is 482913', otp), 'Verification code sent securely.');
     assert.equal(privateCode('123', card), 'Security code sent securely.');
     assert.equal(privateCode('cvv 4321', card), 'Security code sent securely.');
-    assert.equal(privateCode('482913', []), undefined);
-    assert.equal(privateCode('yes, go ahead', otp), undefined);
+    assert.equal(privateCode('123', []), undefined);
     assert.equal(privateCode('see you at 5', card), undefined);
   });
 
@@ -101,7 +97,7 @@ describe('chat state', () => {
       attachments: [],
     });
     const targets = codeRequestTargets(
-      [{ id: 'r1', turnId: 't2', kind: 'otp' }],
+      [{ id: 'r1', turnId: 't2', kind: 'payment' }],
       [
         message('a', 'assistant', 't1'),
         message('b', 'user', 't2'),
@@ -109,7 +105,7 @@ describe('chat state', () => {
         message('d', 'assistant', 't2'),
       ],
     );
-    assert.deepEqual([...targets], [['d', 'otp']]);
+    assert.deepEqual([...targets], [['d', 'payment']]);
   });
 
   test('Nod shows it is working whenever Stop is offered, a task it continues included', () => {

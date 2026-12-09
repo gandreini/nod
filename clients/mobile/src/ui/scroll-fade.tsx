@@ -14,11 +14,11 @@ import { GradientFill } from './gradient-fill';
 
 const edge = 1;
 
-function fadeEdges(offset: number, viewport: number, content: number) {
+export function fadeEdges(offset: number, viewport: number, content: number) {
   return { start: offset > edge, end: offset + viewport < content - edge };
 }
 
-function Fade({
+export function EdgeFade({
   color,
   side,
   shown,
@@ -86,8 +86,8 @@ export function ScrollFade({
       >
         {children}
       </ScrollView>
-      <Fade color={color} side="start" shown={edges.start} width={width} />
-      <Fade color={color} side="end" shown={edges.end} width={width} />
+      <EdgeFade color={color} side="start" shown={edges.start} width={width} />
+      <EdgeFade color={color} side="end" shown={edges.end} width={width} />
     </View>
   );
 }

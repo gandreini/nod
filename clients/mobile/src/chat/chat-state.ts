@@ -112,16 +112,8 @@ export function nextStep(
 }
 
 export function privateCode(text: string, requests: VerificationRequest[] = []) {
-  if (!text.trim() || !requests.length) return undefined;
-  const otp =
-    classifyVerificationReply(text).kind !== 'ordinary' &&
-    requests.some((request) => request.kind === 'otp');
-  const card =
-    Boolean(securityCodeIn(text)) && requests.some((request) => request.kind === 'payment');
-  if (!otp && !card) return undefined;
-  return requests.every((request) => request.kind === 'payment')
-    ? 'Security code sent securely.'
-    : 'Verification code sent securely.';
+  if (!requests.length || !securityCodeIn(text)) return undefined;
+  return 'Security code sent securely.';
 }
 
 export function codeRequestTargets(requests: VerificationRequest[] = [], messages: Message[]) {

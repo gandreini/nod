@@ -18,7 +18,7 @@ const setup = `
     OkHttpClientProvider.setOkHttpClientFactory { networkClient }
     registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
       override fun onActivityStarted(activity: Activity) {
-        networkClient.connectionPool.evictAll()
+        networkClient.dispatcher.executorService.execute { networkClient.connectionPool.evictAll() }
       }
       override fun onActivityCreated(activity: Activity, state: Bundle?) {}
       override fun onActivityResumed(activity: Activity) {}

@@ -22,6 +22,7 @@ import { timeline, type Outgoing } from './chat-state';
 import { type Activity, type Message } from '../connection/contracts';
 import { NodGlyph, NodMark } from '../ui/nod-mark';
 import { Loading, Notice } from '../ui/ui';
+import { Marquee } from '../ui/marquee';
 import { useLiveLine } from './live-line';
 import { font, radius, useTheme, type Theme } from '../ui/theme';
 import { useNod } from '../connection/nod-context';
@@ -40,13 +41,17 @@ function WorkingRow({ activity, theme }: { activity: Activity[]; theme: Theme })
     <View style={styles.thinking} accessibilityLiveRegion="polite" accessibilityLabel={line.spoken}>
       <NodGlyph size={28} />
       <View style={styles.workingDetails}>
-        <Text style={[styles.caption, { color: theme.mutedForeground }]} numberOfLines={1}>
-          {line.text}
-        </Text>
+        <Marquee
+          text={line.text}
+          style={[styles.caption, { color: theme.mutedForeground }]}
+          fadeColor={theme.background}
+        />
         {line.task && (
-          <Text style={[styles.caption, { color: theme.mutedForeground }]} numberOfLines={1}>
-            {line.task}
-          </Text>
+          <Marquee
+            text={line.task}
+            style={[styles.caption, { color: theme.mutedForeground }]}
+            fadeColor={theme.background}
+          />
         )}
         {line.receipt && (
           <Text style={[styles.caption, { color: theme.mutedForeground }]}>{line.receipt}</Text>
@@ -98,6 +103,22 @@ export function ChatScreen() {
       .map((stream) => ({ key: stream.id, stream: stream.text })),
   ].reverse();
 
+  const seen = useRef<Set<string> | null>(null);
+  const fresh = useRef(new Set<string>());
+  const known = seen.current;
+  if (known)
+    for (const row of rows.slice(0, 3)) {
+      const message = row.message;
+      if (known.has(row.key) || message?.role !== 'assistant') continue;
+      if (message.streamId && known.has(message.streamId)) continue;
+      fresh.current.add(row.key);
+    }
+  useEffect(() => {
+    if (!rows.length && !seen.current) return;
+    seen.current = new Set(rows.map((row) => row.key));
+    fresh.current.clear();
+  });
+
   const { pendingQuestions, answer, retry, discard } = chat;
   const handoffs = useHandoffs(chat.turns);
   const { status: handoffStatus, show: showBrowser } = handoffs;
@@ -107,11 +128,12 @@ export function ChatScreen() {
         message={row.message}
         outgoing={row.outgoing}
         stream={row.stream}
+        fresh={fresh.current.has(row.key)}
         pending={row.message ? pendingQuestions.has(row.message.id) : false}
         connection={connection}
         theme={theme}
         handoff={row.message?.role === 'assistant' ? handoffStatus(row.message.id) : undefined}
-        codeRequest={row.message ? chat.codeRequests.get(row.message.id) : undefined}
+        codeRequest={row.message ? chat.codeRequests.has(row.message.id) : false}
         onAnswer={answer}
         onRetry={retry}
         onDiscard={discard}
