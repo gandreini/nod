@@ -332,7 +332,13 @@ export function createVoice(options: VoiceOptions) {
     app.post('/api/fork/voice/dictation', async (_request, reply) => {
       if (!agents)
         return reply.code(404).send({ error: 'Dictation is not set up on this server.' });
-      return { url: await agents.dictationUrl() };
+      try {
+        return { url: await agents.dictationUrl() };
+      } catch (error) {
+        return reply.code(502).send({
+          error: `Dictation could not start: ${error instanceof Error ? error.message : String(error)}`,
+        });
+      }
     });
     if (!agents) return;
     app.register(websocket);
