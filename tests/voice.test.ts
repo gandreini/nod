@@ -31,14 +31,15 @@ test('the ElevenLabs client creates a private, unrecorded Speech Engine and asks
       key: request.headers['xi-api-key'] as string,
       payload,
     });
-    response.writeHead(request.url!.startsWith('/v1/convai') ? 200 : 201, {
-      'Content-Type': 'application/json',
-    });
+    const token = !request.url!.startsWith('/v1/speech-engine');
+    response.writeHead(token ? 200 : 201, { 'Content-Type': 'application/json' });
     response.end(
       JSON.stringify(
         request.url!.startsWith('/v1/convai')
           ? { token: 'conversation-token' }
-          : { speech_engine_id: 'seng_fixture' },
+          : token
+            ? { token: 'sutkn_fixture' }
+            : { speech_engine_id: 'seng_fixture' },
       ),
     );
   });
@@ -59,12 +60,25 @@ test('the ElevenLabs client creates a private, unrecorded Speech Engine and asks
   assert.equal(await agents.createEngine(settings), 'seng_fixture');
   await agents.updateEngine('seng_fixture', settings);
   assert.equal(await agents.conversationToken('seng_fixture'), 'conversation-token');
+  const dictation = new URL(await agents.dictationUrl());
+  assert.equal(dictation.protocol, 'ws:');
+  assert.equal(dictation.pathname, '/v1/speech-to-text/realtime');
+  assert.equal(dictation.searchParams.get('token'), 'sutkn_fixture');
+  assert.equal(dictation.searchParams.get('model_id'), 'scribe_v3_live');
+  assert.equal(dictation.searchParams.get('audio_format'), 'pcm_16000');
+  assert.equal(dictation.searchParams.get('multilang_mode'), 'true');
+  assert.ok(!dictation.href.includes('fixture-key'));
   assert.deepEqual(
     calls.map((call) => [call.method, call.url, call.key]),
     [
       ['POST', '/v1/speech-engine', 'fixture-key'],
       ['PATCH', '/v1/speech-engine/seng_fixture', 'fixture-key'],
       ['GET', '/v1/convai/conversation/token?agent_id=seng_fixture', 'fixture-key'],
+      [
+        'POST',
+        '/v1/single-use-token/realtime_scribe?max_session_duration_seconds=600',
+        'fixture-key',
+      ],
     ],
   );
   assert.deepEqual(JSON.parse(calls[0]!.payload), {
@@ -162,6 +176,9 @@ function fakeAgents() {
     },
     async conversationToken(id) {
       return `token-for-${id}`;
+    },
+    async dictationUrl() {
+      return 'wss://scribe.example.test/realtime?token=sutkn_fake';
     },
   };
   return { agents, created, updated, secrets };

@@ -42,4 +42,5 @@ export interface VoiceAgents {
   createEngine(settings: VoiceEngineSettings, signal?: AbortSignal): Promise<string>;
   updateEngine(id: string, settings: VoiceEngineSettings, signal?: AbortSignal): Promise<void>;
   conversationToken(engineId: string, signal?: AbortSignal): Promise<string>;
+  dictationUrl(signal?: AbortSignal): Promise<string>;
 }

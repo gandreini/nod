@@ -3478,7 +3478,11 @@ async function initializeApplication(
   });
   await voice.initialize();
   voice.registerRoutes(app);
-  registerForkCapabilities(app, () => ({ push: push.feature(), voice: voice.feature() }));
+  registerForkCapabilities(app, () => ({
+    push: push.feature(),
+    voice: voice.feature(),
+    dictation: voice.dictation(),
+  }));
 
   app.addHook('preClose', async () => {
     closing.abort();
