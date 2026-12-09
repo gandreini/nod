@@ -9,6 +9,7 @@ import {
   type SetStateAction,
 } from 'react';
 import { EditorContent, useEditor } from '@tiptap/react';
+import { Progress } from '@base-ui/react/progress';
 import type { JSONContent } from '@tiptap/core';
 import {
   ArrowUp,
@@ -68,6 +69,7 @@ interface DraftAttachment {
 export interface ComposerHandle {
   focus(): void;
   hasDraft(): boolean;
+  clearText(): void;
   prependText(value: string): void;
   upload(files: File[]): void;
 }
@@ -81,9 +83,11 @@ interface ComposerProps {
   privateReply?: boolean;
   restoreReply?(reply: Message['replyTo']): void;
   ready: boolean;
+  allowClearWithoutModel?: boolean;
   busy?: boolean;
-  text: string;
-  setText(value: SetStateAction<string>): void;
+  text?: string;
+  setText?(value: SetStateAction<string>): void;
+  onEdit?(): void;
   replyTo: Message['replyTo'];
   replyPreviewPending?: boolean;
   retryReplyPreview?(): void;
@@ -101,10 +105,12 @@ interface ComposerProps {
 export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(
   {
     active = true,
-    ready,
+    ready: readyProp,
+    allowClearWithoutModel = false,
     busy = false,
-    text,
-    setText,
+    text: controlledText,
+    setText: controlledSetText,
+    onEdit,
     replyTo,
     clearReply,
     onSend,
@@ -118,6 +124,14 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
   },
   ref,
 ) {
+  const [internalText, setInternalText] = useState(controlledText ?? '');
+  const text = controlledText !== undefined ? controlledText : internalText;
+  const setText = (value: SetStateAction<string>) => {
+    onEdit?.();
+    if (controlledSetText) controlledSetText(value);
+    else setInternalText(value);
+  };
+  const ready = readyProp || (allowClearWithoutModel && text.trim().toLowerCase() === '/clear');
   const [restored] = useState(() => (draftKey ? readChatDraft(draftKey) : null));
   const restoredOnce = useRef(false);
   const [attachments, setAttachments] = useState<DraftAttachment[]>(
@@ -168,6 +182,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
   const uploadQueue = useRef(Promise.resolve());
   const previewUrls = useRef(new Set<string>());
   const lastText = useRef(text);
+  const lastDocMarkdown = useRef<{ doc: unknown; markdown: string } | null>(null);
   const restoringText = useRef(false);
   const pendingDraft = useRef<(() => void) | null>(null);
   function flushDraft() {
@@ -200,6 +215,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
     extensions,
     content: parseComposerMarkdown(text),
     immediatelyRender: false,
+    textDirection: 'auto',
     editorProps: {
       attributes: {
         role: 'textbox',
@@ -211,6 +227,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
     },
     onUpdate: ({ editor: current }) => {
       const value = composerMarkdown(current.state.doc);
+      lastDocMarkdown.current = { doc: current.state.doc, markdown: value };
       lastText.current = value;
       setText(value);
     },
@@ -240,17 +257,28 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
           pendingSends.current ||
           unsent.current.length,
         ),
+      clearText: () => {
+        lastText.current = '';
+        if (editor && !editor.isDestroyed) editor.commands.clearContent(false);
+        setText('');
+      },
       prependText: (value) => {
         if (editor && !editor.isDestroyed) {
+          const currentMarkdown =
+            lastDocMarkdown.current?.doc === editor.state.doc
+              ? lastDocMarkdown.current.markdown
+              : composerMarkdown(editor.state.doc);
           const content = [
             ...(parseComposerMarkdown(value).content ?? []),
-            ...(composerMarkdown(editor.state.doc)
-              ? (editor.state.doc.toJSON().content ?? [])
-              : []),
+            ...(currentMarkdown ? (editor.state.doc.toJSON().content ?? []) : []),
           ];
           if (editor.commands.setContent({ type: 'doc', content })) return;
         }
-        setText((current) => [value, current].filter(Boolean).join('\n\n'));
+        setText((current) => {
+          const next = [value, current].filter(Boolean).join('\n\n');
+          lastText.current = next;
+          return next;
+        });
       },
       upload: (files) => upload(files, 'drop'),
     }),
@@ -285,8 +313,13 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
     if (draftKey && restoredOnce.current) {
       const doc = editor?.state.doc;
       pendingDraft.current = () => {
+        const currentMarkdown = doc
+          ? lastDocMarkdown.current?.doc === doc
+            ? lastDocMarkdown.current.markdown
+            : composerMarkdown(doc)
+          : undefined;
         const content =
-          doc && composerMarkdown(doc) === text && composerDisplayMarkdown(doc) !== text
+          doc && currentMarkdown === text && composerDisplayMarkdown(doc) !== text
             ? doc.toJSON()
             : undefined;
         writeChatDraft(
@@ -1084,13 +1117,14 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
                     </button>
                   </Tooltip>
                   {uploading && (
-                    <span
+                    <Progress.Root
+                      render={<span />}
                       className={`composer-file-progress${item.state === 'queued' ? ' is-queued' : ''}`}
-                      role="progressbar"
                       aria-label={`${item.state === 'queued' ? 'Waiting to upload' : 'Uploading'} ${item.name}`}
+                      value={null}
                     >
-                      <span />
-                    </span>
+                      <span className="composer-file-progress-bar" />
+                    </Progress.Root>
                   )}
                 </div>
               );

@@ -1,16 +1,5 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import {
-  ArrowLeft,
-  ArrowUpRight,
-  Bell,
-  Brain,
-  Ellipsis,
-  KeyRound,
-  Mic,
-  Monitor,
-  Settings,
-  ShieldCheck,
-} from './icons';
+import { ArrowLeft, ArrowUpRight, Ellipsis } from './icons';
 import type { AccountControls, AccountTab } from './account-menu';
 import {
   Button,
@@ -41,24 +30,8 @@ import { guardNavigation } from '../lib/navigation';
 import { captureAnalytics, type AnalyticsProperties } from '../lib/analytics';
 import { errorMessage } from '../lib/api';
 
-export const settingsSections = [
-  { id: 'general', label: 'General', path: '/settings', icon: Settings },
-  { id: 'notifications', label: 'Notifications', path: '/settings/notifications', icon: Bell },
-  { id: 'models', label: 'Models', path: '/settings/models', icon: KeyRound },
-  { id: 'voice', label: 'Voice & audio', path: '/settings/voice', icon: Mic },
-  { id: 'memory', label: 'Memory', path: '/settings/memory', icon: Brain },
-  {
-    id: 'computer',
-    label: 'Computer use',
-    path: '/settings/computer-use',
-    icon: Monitor,
-  },
-  { id: 'privacy', label: 'Privacy & data', path: '/settings/privacy', icon: ShieldCheck },
-] as const;
-
-export function isSettingsPage(path: string) {
-  return settingsSections.some((section) => section.path === path);
-}
+import { isSettingsPage, settingsSections } from '../lib/settings-sections';
+export { isSettingsPage, settingsSections };
 
 export function AccountSettings({
   account,
@@ -183,7 +156,7 @@ export function AccountSettings({
         [...overlays].some(
           (overlay) =>
             !overlay.closest('[hidden], [inert]') &&
-            overlay.dataset.state !== 'closed' &&
+            !overlay.hasAttribute('data-closed') &&
             overlay.getClientRects().length &&
             getComputedStyle(overlay).visibility !== 'hidden',
         )
@@ -620,13 +593,7 @@ export function AccountSettings({
           }
         }}
       >
-        <DialogContent
-          className="settings-review-dialog"
-          onOpenAutoFocus={(event) => {
-            event.preventDefault();
-            reviewTitle.current?.focus();
-          }}
-        >
+        <DialogContent className="settings-review-dialog" initialFocus={reviewTitle}>
           <DialogTitle ref={reviewTitle} tabIndex={-1}>
             {exitAction.current ? 'Save your changes?' : 'Unsaved changes'}
           </DialogTitle>
