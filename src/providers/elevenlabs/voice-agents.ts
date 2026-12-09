@@ -84,5 +84,24 @@ export function createElevenLabsVoiceAgents(
       );
       return issued.token;
     },
+    async dictationUrl(signal) {
+      const issued = tokenIssued.parse(
+        await call(
+          '/v1/single-use-token/realtime_scribe?max_session_duration_seconds=600',
+          { method: 'POST' },
+          signal,
+        ),
+      );
+      const url = new URL('/v1/speech-to-text/realtime', origin);
+      url.protocol = url.protocol === 'http:' ? 'ws:' : 'wss:';
+      url.search = new URLSearchParams({
+        model_id: 'scribe_v3_live',
+        audio_format: 'pcm_16000',
+        multilang_mode: 'true',
+        commit_strategy: 'vad',
+        token: issued.token,
+      }).toString();
+      return url.href;
+    },
   };
 }

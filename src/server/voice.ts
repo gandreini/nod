@@ -188,6 +188,10 @@ export function createVoice(options: VoiceOptions) {
     return agents && options.modelsReady() ? { version: 1 } : undefined;
   }
 
+  function dictation() {
+    return agents ? { version: 1 } : undefined;
+  }
+
   function settings(secret: string): VoiceEngineSettings {
     const url = new URL(voiceEnginePath, options.publicOrigin);
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -324,6 +328,17 @@ export function createVoice(options: VoiceOptions) {
         return reply.code(404).send({ error: 'Voice calls are not set up on this server.' });
       const id = await session(agents);
       return { conversationToken: await agents.conversationToken(id) };
+    });
+    app.post('/api/fork/voice/dictation', async (_request, reply) => {
+      if (!agents)
+        return reply.code(404).send({ error: 'Dictation is not set up on this server.' });
+      try {
+        return { url: await agents.dictationUrl() };
+      } catch (error) {
+        return reply.code(502).send({
+          error: `Dictation could not start: ${error instanceof Error ? error.message : String(error)}`,
+        });
+      }
     });
     if (!agents) return;
     app.register(websocket);
@@ -575,5 +590,5 @@ export function createVoice(options: VoiceOptions) {
     });
   }
 
-  return { initialize, registerRoutes, feature };
+  return { initialize, registerRoutes, feature, dictation };
 }
